@@ -37,9 +37,12 @@ export const metadata: Metadata = {
   description: "Observatorio Laboral de Alumni Sabana",
 };
 
-// Se ejecuta antes de pintar (evita el parpadeo claro→oscuro): usa la elección
-// guardada con el botón de la barra lateral o, si no hay, la del sistema.
-const SCRIPT_TEMA = `(function(){var t;try{t=localStorage.getItem('tema')}catch(e){}if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t})()`;
+// MODO OSCURO DESHABILITADO (decisión del equipo: por ahora todo en claro). Fija
+// data-theme="light" en <html> sin importar el sistema ni lo guardado. Para volver
+// a activarlo: restaurar la lectura de localStorage('tema') / prefers-color-scheme
+// aquí y montar <BotonTema /> (src/lib/tema.tsx) en la barra lateral. Los estilos
+// oscuros siguen en globals.css, inactivos.
+const SCRIPT_TEMA = `document.documentElement.dataset.theme='light'`;
 
 export default function RootLayout({
   children,

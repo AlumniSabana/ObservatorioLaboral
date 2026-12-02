@@ -11,6 +11,9 @@ Para correrlo en local:  uvicorn main:app --reload --port 8000
 Documentación interactiva: http://localhost:8000/docs
 """
 
+import os
+import threading
+
 from fastapi import Depends, FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -21,6 +24,7 @@ from Adzuna.adzuna_service import (
     get_salary_by_title,
     get_salary_by_category,
     get_vacantes_por_cargo,
+    invalidar_cache_jobs,
 )
 from GoogleJobs.google_jobs_service import (
     procesar_vacantes_google,
@@ -77,6 +81,26 @@ from auth import requiere_admin, router as auth_router
 
 app = FastAPI(title="AlumniSabana Job API")
 
+
+@app.on_event("startup")
+def _precalentar_caches() -> None:
+    """Lee las tablas grandes en segundo plano al arrancar: la primera petición real
+    (Perfil, Empresas…) tardaba ~40 s porque las cargaba en frío. PRECALENTAR=0 lo apaga."""
+    if os.getenv("PRECALENTAR", "1") != "1":
+        return
+
+    def _leer() -> None:
+        from GoogleJobs.google_jobs_service import fetch_google_jobs_from_db
+        from LinkedIn.linkedin_service import leer_ofertas_linkedin
+        try:
+            fetch_jobs_from_db(fuente="adzuna")
+            fetch_google_jobs_from_db()
+            leer_ofertas_linkedin()
+        except Exception as e:  # nunca debe impedir que el servidor arranque
+            print(f"Precalentamiento omitido: {e}")
+
+    threading.Thread(target=_leer, daemon=True).start()
+
 # CORS abierto a cualquier origen: el frontend estático (GitHub Pages) vive en un
 # dominio distinto al del backend, por lo que necesita permiso para llamarlo.
 app.add_middleware(
@@ -110,6 +134,7 @@ async def scrape_jobs(borrar: bool = False, fuente: str = "adzuna"):
             resultado = procesar_vacantes_google(borrar=borrar)
         else:
             resultado = procesar_todas_vacantes(borrar=borrar)
+        invalidar_cache_jobs()  # la tabla cambió: que Perfil, Empresas y demás lean lo nuevo
         return {"status": "completed", "fuente": fuente, **resultado}
     except Exception as e:
         return {"error": str(e)}, 500
@@ -500,7 +525,7 @@ class InformesInsightsRequest(BaseModel):
 @app.post("/informes/insights", dependencies=[Depends(requiere_admin)])
 def informes_insights(req: InformesInsightsRequest):
     """
-    Informe de insights (Gemini) sobre 1+ informes ya ingeridos y validados.
+    Informe de insights (Claude) sobre 1+ informes ya ingeridos y validados.
 
     Distinto del lector de documentos (/documento/*, con Claude): no sube un PDF
     nuevo, lee los datos YA EXTRAÍDOS Y VERIFICADOS de la BD. Ver
@@ -526,7 +551,7 @@ def informes_insights(req: InformesInsightsRequest):
 def informes_insights_conjuntos_candidatos():
     """
     Grupos de informes validados candidatos a un insight conjunto, con el motivo
-    en una frase. Híbrido: solapamiento de skills calculado aquí + Gemini para
+    en una frase. Híbrido: solapamiento de skills calculado aquí + Claude para
     agrupar y explicar. Con menos de 2 validados no llama al modelo.
     """
     try:
@@ -543,7 +568,7 @@ class InsightConjuntoRequest(BaseModel):
 @app.post("/informes/insights-conjuntos", dependencies=[Depends(requiere_admin)])
 def informes_insights_conjuntos_generar(req: InsightConjuntoRequest):
     """
-    Genera el insight conjunto (Gemini, prompt comparativo) y lo persiste en
+    Genera el insight conjunto (Claude, prompt comparativo) y lo persiste en
     `insights_generados` con tipo 'conjunto'. Si falta la migración 012 responde
     igual con `persistido: false`.
     """
@@ -786,6 +811,7 @@ def tendencias_sincronizar_google():
         invalidar_demanda()  # el histórico cambió: refrescar las gráficas de demanda
         invalidar_geografia()  # y el panel por departamento, que lee las tablas crudas
         limpiar_cache_skills()
+        invalidar_cache_jobs()
         return resumen
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)})
@@ -809,6 +835,7 @@ def tendencias_sincronizar_linkedin():
         invalidar_demanda()
         invalidar_geografia()
         limpiar_cache_skills()
+        invalidar_cache_jobs()
         return resumen
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)})

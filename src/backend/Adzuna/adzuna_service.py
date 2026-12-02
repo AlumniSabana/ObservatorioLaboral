@@ -33,12 +33,16 @@ supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
 # Caché en memoria de fetch_jobs_from_db, por fuente: {fuente: (timestamp, filas)}.
 _CACHE_JOBS: Dict[Any, Any] = {}
-_CACHE_JOBS_TTL = 60  # segundos
+# 10 min: cada lectura completa son ~13 s (Perfil ocupacional, contexto de Empresas) y
+# la tabla solo cambia al recolectar, que llama a invalidar_cache_jobs().
+_CACHE_JOBS_TTL = 600  # segundos
 
 
 def invalidar_cache_jobs() -> None:
     """Vacía el caché de vacantes (llamar tras recolectar/borrar para ver los cambios ya)."""
     _CACHE_JOBS.clear()
+    from cache_ttl import invalidar_todo  # tablas de Google Jobs, LinkedIn…
+    invalidar_todo()
 
 
 def borrar_todas_vacantes():

@@ -60,10 +60,12 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List
 
+from Adzuna.adzuna_service import invalidar_cache_jobs
 from config import LINKEDIN_HABILITADO
 from GoogleJobs.google_jobs_service import procesar_vacantes_google
 from GoogleJobs.serpapi_cuota import estado_cuota, registrar_uso_local
 from LinkedIn.linkedin_service import PAISES_LATAM, LinkedInDesactivado, recolectar_linkedin_latam
+from Perfil.perfil_service import invalidar_cache as invalidar_perfil
 from Tendencias.demanda_actual import invalidar_cache as invalidar_demanda
 from Tendencias.geografia import invalidar_cache as invalidar_geografia
 from Tendencias.google_jobs_sync import sincronizar as sincronizar_google_jobs
@@ -86,7 +88,7 @@ DEPENDENCIAS: Dict[str, Callable[..., Any]] = {
     "leer_historico": leer_historico,
     "leer_volumenes": leer_volumenes,
     "recalcular_todo": recalcular_todo,
-    "invalidar_caches": lambda: (invalidar_demanda(), invalidar_geografia(), limpiar_cache_skills()),
+    "invalidar_caches": lambda: (invalidar_demanda(), invalidar_geografia(), limpiar_cache_skills(), invalidar_cache_jobs(), invalidar_perfil()),
 }
 
 FUENTES_VALIDAS = ("adzuna", "google_jobs", "linkedin")

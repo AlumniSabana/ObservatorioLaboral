@@ -1,6 +1,6 @@
 """
 insights_conjuntos.py — "Insights Conjuntos": detectar grupos de informes
-VALIDADOS afines y sintetizarlos en un solo análisis (Gemini).
+VALIDADOS afines y sintetizarlos en un solo análisis (Claude).
 
 Distinto del "Informe de insights" de insights_service.py: allí el Admin marca
 a mano qué informes quiere analizar. Aquí la IA PROPONE los grupos y explica
@@ -10,7 +10,7 @@ DOS PASOS, POR DISEÑO
 1. `candidatos()` — HÍBRIDO determinista + IA. Primero se calcula en Python el
    solapamiento de skills entre cada par de informes validados (Jaccard sobre
    los términos canónicos, la misma base que `comparativa_informes()` y
-   `contraste()`). Solo ENTONCES se le pasa a Gemini ese resumen (pares,
+   `contraste()`). Solo ENTONCES se le pasa a Claude ese resumen (pares,
    afinidad, skills compartidas y exclusivas) para que agrupe y redacte el
    motivo en una frase. Así el modelo no puede "inventar" afinidad: trabaja
    sobre cifras ya calculadas, y si falla o devuelve algo inválido hay un
@@ -43,7 +43,7 @@ from Informes.insights_service import (
     MODELO,
     _armar_prompt,
     _obtener_informes_validados,
-    llamar_gemini,
+    llamar_claude,
     parsear_json_modelo,
     titulo_para,
 )
@@ -164,7 +164,7 @@ def _exclusivas(informe_id: str, terminos: dict[str, dict]) -> list[str]:
 def _grupos_heuristicos(pares: list[dict]) -> list[dict[str, Any]]:
     """
     Respaldo sin IA: cada par con afinidad >= umbral es un grupo. El motivo se
-    redacta con las skills compartidas. Es lo que se devuelve si Gemini falla,
+    redacta con las skills compartidas. Es lo que se devuelve si Claude falla,
     para que el botón nunca quede en blanco por un problema del modelo.
     """
     grupos = []
@@ -218,7 +218,7 @@ def candidatos() -> dict[str, Any]:
     Grupos de informes validados candidatos a un insight conjunto.
 
     Devuelve `{"grupos": [...], "informes": [...], "pares": [...], "metodo":
-    "gemini"|"heuristico", "aviso": str|None}`. Con menos de 2 validados no hay
+    "claude"|"heuristico", "aviso": str|None}`. Con menos de 2 validados no hay
     nada que agrupar y NO se llama al modelo.
     """
     metas = _metas_validados()
@@ -249,9 +249,9 @@ def candidatos() -> dict[str, Any]:
             f"{p['n_compartidas']} compartidas ({comp})"
         )
 
-    metodo, aviso = "gemini", None
+    metodo, aviso = "claude", None
     try:
-        texto = llamar_gemini(
+        texto = llamar_claude(
             SYSTEM_PROMPT_CANDIDATOS, "\n".join(lineas), max_tokens=2048, json_mode=True
         )
         grupos = _validar_grupos(parsear_json_modelo(texto), set(ids))
@@ -266,7 +266,7 @@ def candidatos() -> dict[str, Any]:
         "informes": metas,
         "pares": pares,
         "metodo": metodo,
-        "modelo": MODELO if metodo == "gemini" else None,
+        "modelo": MODELO if metodo == "claude" else None,
         "aviso": aviso,
     }
 
@@ -283,7 +283,7 @@ def generar_conjunto(
 
     ValueError si quedan menos de 2 informes validados entre los pedidos: con
     uno solo no hay nada que "conjuntar" (para eso está el insight individual).
-    RuntimeError si falla Gemini.
+    RuntimeError si falla Claude.
     """
     informes = _obtener_informes_validados(informe_ids)
     if len(informes) < 2:
@@ -311,7 +311,7 @@ def generar_conjunto(
     if motivo_grupo:
         resumen.append(f"- Motivo del agrupamiento propuesto: {motivo_grupo}")
 
-    texto = llamar_gemini(
+    texto = llamar_claude(
         SYSTEM_PROMPT_CONJUNTO,
         "\n".join(resumen) + "\n\n### Datos de cada informe\n\n" + _armar_prompt(informes),
     )

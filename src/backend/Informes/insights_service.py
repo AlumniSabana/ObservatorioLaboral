@@ -1,5 +1,5 @@
 """
-insights_service.py — informe de insights (Gemini) sobre 1+ informes YA
+insights_service.py — informe de insights (Claude) sobre 1+ informes YA
 INGERIDOS Y VALIDADOS.
 
 Distinto del "Lector de documentos" (Documentos/document_service.py, con
@@ -9,9 +9,8 @@ verificadas), y por eso NO vuelve a leer el PDF: arma el prompt con los datos
 ya extraídos y auditados (skill, métrica, posición, página, cita), que es
 exactamente lo que ya se le muestra al humano que los validó.
 
-Usa Gemini (REST, sin SDK) porque es el modelo que este proyecto ya usa para el
-asistente de "Empresas y cultura" (ver src/app/api/chat/route.ts) — se reutiliza
-la misma variable de entorno GEMINI_API_KEY.
+Usa Claude (SDK `anthropic`), igual que el chat (src/app/api/chat/route.ts) y el
+lector de documentos: una sola API key, ANTHROPIC_API_KEY.
 
 Solo acepta informes en estado 'validado': un borrador no ha pasado el control
 humano de `informe_extractor.py` y no debería alimentar ningún reporte, ni
@@ -22,32 +21,30 @@ PERSISTENCIA: cada insight generado se guarda en `insights_generados`
 vista de Usuario de /informes lo lee después en modo solo lectura. Si la tabla
 no existe, el texto se devuelve igual con `persistido: false`.
 
-`llamar_gemini()` es la única función de este proyecto que habla con la API de
-Gemini desde el backend; insights_conjuntos.py la reutiliza en vez de duplicar
-el manejo de cuota, errores y respuestas vacías.
+`llamar_claude()` es la función que usan los insights (individual y conjunto)
+para hablar con la API; insights_conjuntos.py la reutiliza en vez de duplicar
+el manejo de saldo, límites, errores y respuestas vacías.
 """
 
 from __future__ import annotations
 
 import json
-import time
+import re
 from typing import Any
 
-import requests
+import anthropic
 
 from Adzuna.adzuna_service import supabase
-from config import GEMINI_API_KEY
+from config import ANTHROPIC_API_KEY, CLAUDE_MODEL
 from Informes import insights_repo
 from Informes.informes_service import TABLA_INFORMES, TABLA_OBS, tablas_disponibles
 from Informes.power_skills import clasificar_habilidad
 
-MODELO = "gemini-3.6-flash"
-_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODELO}:generateContent"
+MODELO = CLAUDE_MODEL  # el mismo del lector de documentos
 
-# Reintentos ante 503 UNAVAILABLE (ver llamar_gemini). Pocos y cortos: el
-# endpoint es síncrono y el usuario está esperando con un spinner.
-_REINTENTOS_503 = 2
-_ESPERA_503_SEG = 4
+# Reintentos del SDK ante 429/529/errores de red. Pocos: el endpoint es
+# síncrono y el usuario está esperando con un spinner.
+_REINTENTOS = 2
 
 SYSTEM_PROMPT = """
 Eres un analista experto del Observatorio Laboral de Alumni Sabana. Se te entregan
@@ -156,7 +153,7 @@ def _armar_prompt(informes: list[dict[str, Any]]) -> str:
     return "\n\n".join(bloques)
 
 
-def llamar_gemini(
+def llamar_claude(
     system_prompt: str,
     texto_usuario: str,
     max_tokens: int = 8192,
@@ -164,56 +161,54 @@ def llamar_gemini(
     timeout: int = 90,
 ) -> str:
     """
-    Una llamada síncrona a Gemini (REST) y el texto de la respuesta.
+    Una llamada síncrona a Claude (SDK de Anthropic) y el texto de la respuesta.
 
-    `json_mode=True` pide `responseMimeType: application/json`, que obliga al
-    modelo a devolver JSON válido — lo usan los candidatos a insights conjuntos,
-    donde hay que parsear la salida en vez de mostrarla.
+    `json_mode=True` añade al system prompt la orden de responder SOLO JSON —
+    Claude no tiene un modo JSON propio, así que `parsear_json_modelo` sigue
+    tolerando el envoltorio ```json si el modelo lo pone. Lo usan los
+    candidatos a insights conjuntos, donde hay que parsear la salida.
 
-    Lanza RuntimeError si falta la API key, si se agotó la cuota o si la
-    respuesta viene vacía/bloqueada. No captura nada más: el endpoint decide el
-    código HTTP.
+    Lanza RuntimeError si falta la API key, si se agotó el saldo o el límite de
+    uso, o si la respuesta viene vacía. No captura nada más: el endpoint decide
+    el código HTTP. Los 429/529 transitorios los reintenta el propio SDK.
     """
-    if not GEMINI_API_KEY:
+    if not ANTHROPIC_API_KEY:
         raise RuntimeError(
-            "GEMINI_API_KEY no está configurada en el backend (src/backend/.env)."
+            "ANTHROPIC_API_KEY no está configurada en el backend (src/backend/.env)."
+        )
+    if json_mode:
+        system_prompt += (
+            "\n\nResponde ÚNICAMENTE con JSON válido: sin texto antes ni después "
+            "y sin bloques de código."
         )
 
-    generation: dict[str, Any] = {"maxOutputTokens": max_tokens}
-    if json_mode:
-        generation["responseMimeType"] = "application/json"
-
-    body = {
-        "system_instruction": {"parts": [{"text": system_prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": texto_usuario}]}],
-        "generationConfig": generation,
-    }
-
-    # Un 503 UNAVAILABLE ("high demand") es transitorio y frecuente en horas
-    # pico: se reintenta un par de veces con espera creciente antes de fallar.
-    # La cuota agotada (429) NO se reintenta: repetir solo empeora el problema.
-    for intento in range(_REINTENTOS_503 + 1):
-        r = requests.post(_URL, params={"key": GEMINI_API_KEY}, json=body, timeout=timeout)
-        if r.ok:
-            break
-        detalle = r.text[:500]
-        transitorio = r.status_code == 503 or "UNAVAILABLE" in detalle
-        if transitorio and intento < _REINTENTOS_503:
-            time.sleep(_ESPERA_503_SEG * (intento + 1))
-            continue
-        sin_cuota = r.status_code == 429 or "RESOURCE_EXHAUSTED" in detalle
-        if sin_cuota:
+    try:
+        respuesta = anthropic.Anthropic(
+            api_key=ANTHROPIC_API_KEY, max_retries=_REINTENTOS
+        ).messages.create(
+            model=MODELO,
+            max_tokens=max_tokens,
+            system=system_prompt,
+            messages=[{"role": "user", "content": texto_usuario}],
+            timeout=timeout,
+        )
+    except anthropic.RateLimitError:
+        raise RuntimeError(
+            "Se superó el límite de uso de la API de Claude. Espera un momento y vuelve a intentarlo."
+        )
+    except anthropic.APIStatusError as e:
+        detalle = str(e)[:500]
+        if re.search(r"credit balance|billing", detalle, re.I):
             raise RuntimeError(
-                "Se agotó la cuota de la API de Gemini. Revisa el plan en Google AI Studio."
+                "La cuenta de Anthropic no tiene saldo disponible. Revisa Plans & Billing en console.anthropic.com."
             )
-        raise RuntimeError(f"Gemini respondió {r.status_code}: {detalle}")
+        raise RuntimeError(f"Claude respondió {e.status_code}: {detalle}")
+    except anthropic.APIConnectionError as e:
+        raise RuntimeError(f"No se pudo contactar a Claude: {e}")
 
-    data = r.json()
-    candidatos = data.get("candidates") or []
-    partes = candidatos[0].get("content", {}).get("parts", []) if candidatos else []
-    texto = "".join(p.get("text", "") for p in partes).strip()
+    texto = "".join(b.text for b in respuesta.content if b.type == "text").strip()
     if not texto:
-        raise RuntimeError("Gemini no devolvió texto (respuesta vacía o bloqueada).")
+        raise RuntimeError("Claude no devolvió texto (respuesta vacía).")
     return texto
 
 
@@ -241,10 +236,10 @@ def titulo_para(informes: list[dict[str, Any]], prefijo: str) -> str:
 
 
 def generar_insights(informe_ids: list[str], creado_por: str | None = None) -> dict[str, Any]:
-    """Genera (síncronamente) el informe de insights con Gemini y lo persiste.
+    """Genera (síncronamente) el informe de insights con Claude y lo persiste.
 
     Lanza ValueError si no hay ningún informe VALIDADO entre los ids pedidos, o
-    RuntimeError si falta la API key o Gemini responde con error.
+    RuntimeError si falta la API key o Claude responde con error.
     """
     informes = _obtener_informes_validados(informe_ids)
     if not informes:
@@ -257,11 +252,11 @@ def generar_insights(informe_ids: list[str], creado_por: str | None = None) -> d
     omitidos = [i for i in informe_ids if i not in encontrados]
 
     prompt_datos = _armar_prompt(informes)
-    texto = llamar_gemini(
+    texto = llamar_claude(
         SYSTEM_PROMPT, f"Datos de los informes seleccionados:\n\n{prompt_datos}"
     )
 
-    # Se guarda DESPUÉS de tener el texto: si Gemini falla no queda basura.
+    # Se guarda DESPUÉS de tener el texto: si Claude falla no queda basura.
     guardado = insights_repo.guardar(
         tipo=insights_repo.TIPO_INDIVIDUAL,
         informe_ids=[i["id"] for i in informes],

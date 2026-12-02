@@ -17,6 +17,7 @@ Fuentes que compone:
 
 from __future__ import annotations
 
+import time
 import unicodedata
 from collections import Counter
 from typing import Any
@@ -46,7 +47,27 @@ def _sectores(jobs_programa: list[dict]) -> list[dict]:
     return [{"category": c, "count": n} for c, n in conteo.most_common(6)]
 
 
+# Caché de las ciudades por programa: leerlas implica recorrer las tablas completas
+# de Google Jobs y LinkedIn (~10 s por petición). Solo cambian al recolectar.
+_CACHE_CIUDADES: dict[str, tuple[float, list[dict]]] = {}
+_TTL_CIUDADES = 600  # segundos
+
+
+def invalidar_cache() -> None:
+    """Vacía el caché de ciudades (se llama al terminar una actualización del histórico)."""
+    _CACHE_CIUDADES.clear()
+
+
 def _ciudades_colombia(programa: str) -> list[dict]:
+    hit = _CACHE_CIUDADES.get(programa)
+    if hit and time.time() - hit[0] < _TTL_CIUDADES:
+        return [dict(c) for c in hit[1]]
+    salida = _calcular_ciudades_colombia(programa)
+    _CACHE_CIUDADES[programa] = (time.time(), salida)
+    return [dict(c) for c in salida]
+
+
+def _calcular_ciudades_colombia(programa: str) -> list[dict]:
     """
     Top ciudades que contratan el perfil en Colombia (Google Jobs + LinkedIn).
 

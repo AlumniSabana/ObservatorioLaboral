@@ -1,56 +1,44 @@
 /**
- * Ruta API del asistente de IA.
+ * Ruta API del asistente de IA. Todo el chat usa Claude (Anthropic), con una
+ * sola API key.
  *
- * Dos modelos distintos según quién pregunta:
- *   - modo='empresas' (página /asistente, chat de Empresas y cultura) -> Gemini,
- *     vía la API REST de Google (streamGenerateContent). Cambio pedido por el
- *     usuario el 12 ago 2026; antes usaba Claude, igual que la burbuja.
+ *   - modo='empresas' (página /asistente, chat de Empresas y cultura): chat con
+ *     historial de la conversación.
  *   - cualquier otro modo (burbuja contextual, floating-chat.tsx en el resto de
- *     páginas) -> se queda en Claude/Anthropic, sin cambios. No se pidió tocarla.
+ *     páginas): una pregunta suelta sobre lo que muestra la pantalla.
  *
  * Recibe del frontend la pregunta del usuario más el contexto de la página
  * actual (pageTitle + pageContent), arma un "system prompt" que obliga al
  * modelo a responder SOLO con base en ese contexto (o, en 'empresas', a avisar
- * cuando sale de él), y devuelve la respuesta en texto plano por streaming —
- * mismo contrato de salida para ambos modelos, así el frontend no cambia.
+ * cuando sale de él), y devuelve la respuesta en texto plano por streaming.
  *
- * USO Y COSTO (sep-2026). Al terminar el stream se añade un "tráiler de uso":
- * un carácter NUL + `uso:` + JSON con los tokens que reportó el modelo
- * (Gemini: `usageMetadata` de los chunks SSE; Claude: `usage` del mensaje
- * final) y el costo ESTIMADO con precios configurables por variable de
- * entorno. Los dos clientes lo separan con `separarUso` (src/lib/chat-sesion.ts).
+ * USO Y COSTO. Al terminar el stream se añade un "tráiler de uso": un carácter
+ * NUL + `uso:` + JSON con los tokens que reportó el modelo (`usage` del mensaje
+ * final) y el costo ESTIMADO con precios configurables por variable de entorno.
+ * Los dos clientes lo separan con `separarUso` (src/lib/chat-sesion.ts).
  * Además, cada pregunta se registra en el backend (`POST /asistente/preguntas`)
  * con su categoría (derivada del título de la página), tokens, costo y un id de
  * sesión aleatorio del navegador — nunca IP ni correo. Si el backend o la
  * migración 011 no están, el chat sigue funcionando igual.
  *
- * Las API keys se leen de variables de entorno (nunca se exponen al navegador,
- * porque este código corre del lado del servidor):
- *   GEMINI_API_KEY     -> modo='empresas'
- *   CLAUDE_API_KEY / ANTHROPIC_API_KEY -> el resto
- *   GEMINI_USD_POR_1M_ENTRADA / GEMINI_USD_POR_1M_SALIDA  -> precios (def. 0.75 / 3.75)
+ * Las variables se leen del entorno (nunca se exponen al navegador, porque este
+ * código corre del lado del servidor):
+ *   CLAUDE_API_KEY (o ANTHROPIC_API_KEY)                  -> API key de Claude
  *   CLAUDE_USD_POR_1M_ENTRADA / CLAUDE_USD_POR_1M_SALIDA  -> precios (def. 3 / 15)
  *   BACKEND_URL (o NEXT_PUBLIC_BACKEND_URL)               -> dónde registrar la pregunta
  *
- * Precios por defecto y su fuente (ver `PRECIOS`):
- *   - Gemini 3.6 Flash: US$ 0,75 / 1M tokens de entrada y US$ 3,75 / 1M de
- *     salida, precio estándar vigente hasta el 31-dic-2026 (desde el 1-ene-2027
- *     pasa a 1,50 / 7,50). Fuente: ai.google.dev/gemini-api/docs/pricing,
- *     "Last updated 2026-09-24", consultada el 2026-09-27. Los tokens de
- *     razonamiento (`thoughtsTokenCount`) se facturan como salida y aquí se
- *     suman a la salida.
- *   - Claude Sonnet 4.5: US$ 3 / 1M entrada y US$ 15 / 1M salida (tarifa de la
- *     API de Anthropic para la familia Sonnet 4.x; claude.com/pricing,
- *     consultada el 2026-09-27). No se descuenta el caché de prompts.
- *   Son ESTIMACIONES: la factura real la fija cada proveedor.
+ * Precio por defecto: US$ 3 / 1M tokens de entrada y US$ 15 /
+ * 1M de salida (claude.com/pricing, consultada el 2026-09-27). No se descuenta
+ * el caché de prompts. Es una ESTIMACIÓN: la factura real la fija Anthropic.
  */
 
 import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { MARCADOR_USO, type UsoRespuesta } from "@/lib/chat-sesion";
 
-const GEMINI_MODEL = "gemini-3.6-flash";
-const CLAUDE_MODEL = "claude-sonnet-4-5";
+// Los modelos se retiran con el tiempo (sonnet-4-5 dejó de existir el 2026-11-30):
+// se puede cambiar con CLAUDE_MODEL sin tocar el código.
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 
 const BACKEND_URL =
   process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
@@ -67,10 +55,6 @@ function precio(nombre: string, porDefecto: number): number {
 }
 
 const PRECIOS = {
-  gemini: {
-    entrada: precio("GEMINI_USD_POR_1M_ENTRADA", 0.75),
-    salida: precio("GEMINI_USD_POR_1M_SALIDA", 3.75),
-  },
   claude: {
     entrada: precio("CLAUDE_USD_POR_1M_ENTRADA", 3),
     salida: precio("CLAUDE_USD_POR_1M_SALIDA", 15),
@@ -246,9 +230,9 @@ export async function POST(req: NextRequest) {
       - Formato Markdown: usa encabezados (##), negritas y listas para que la respuesta sea fácil de leer. Si usas una tabla, ESCRIBE CADA FILA EN SU PROPIA LÍNEA, incluida la fila separadora (| --- | --- |), nunca todo en un mismo renglón. Como el panel de chat es angosto, prefiere tablas de pocas columnas (2-3); si hay muchos datos, usa listas en lugar de tablas anchas.
     `;
 
-    // 'empresas' = página /asistente (chat con conversación, ahora en Gemini).
+    // 'empresas' = página /asistente (chat con conversación).
     // Cualquier otro valor mantiene el comportamiento original de la burbuja
-    // contextual (FloatingChat, en Claude).
+    // contextual (FloatingChat).
     const esEmpresas = modo === "empresas";
     const systemPrompt = esEmpresas ? promptEmpresas : promptPagina;
 
@@ -275,9 +259,7 @@ export async function POST(req: NextRequest) {
       sesionId: sesionValida(sessionId),
     };
 
-    return esEmpresas
-      ? await responderConGemini(systemPrompt, historial, message, registro)
-      : await responderConClaude(systemPrompt, historial, message, registro);
+    return await responderConClaude(systemPrompt, historial, message, registro);
   } catch (error) {
     console.error("Error calling chat API:", error);
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -289,7 +271,7 @@ export async function POST(req: NextRequest) {
 }
 
 // ---------------------------------------------------------------------------
-// Claude (Anthropic) — burbuja contextual (floating-chat.tsx)
+// Claude (Anthropic) — burbuja contextual (floating-chat.tsx) y chat de Empresas
 // ---------------------------------------------------------------------------
 async function responderConClaude(
   systemPrompt: string,
@@ -367,161 +349,6 @@ async function responderConClaude(
             ? "No se pudo generar la respuesta: la cuenta de Anthropic no tiene saldo disponible. Revisa *Plans & Billing* en console.anthropic.com y vuelve a intentarlo."
             : `No se pudo generar la respuesta: ${detalle}`;
           controller.enqueue(encoder.encode(mensaje));
-        }
-        controller.close();
-      }
-    },
-  });
-
-  return new Response(readable, {
-    headers: {
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-    },
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Gemini (Google) — chat de Empresas y cultura (/asistente)
-// ---------------------------------------------------------------------------
-
-/** Un evento `data: {...}` del stream SSE de Gemini. Solo se leen los campos usados. */
-interface GeminiChunk {
-  candidates?: {
-    content?: { parts?: { text?: string }[] };
-    finishReason?: string;
-  }[];
-  // Gemini incluye el conteo de tokens en los chunks (el último trae el total
-  // definitivo). `thoughtsTokenCount` son los tokens de razonamiento de los
-  // modelos con "thinking": se facturan como salida.
-  usageMetadata?: {
-    promptTokenCount?: number;
-    candidatesTokenCount?: number;
-    thoughtsTokenCount?: number;
-    totalTokenCount?: number;
-  };
-  error?: { message?: string; status?: string };
-}
-
-async function responderConGemini(
-  systemPrompt: string,
-  historial: Turno[],
-  message: string,
-  registro: RegistroPregunta,
-): Promise<Response> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    console.error("GEMINI_API_KEY no está configurada");
-    return NextResponse.json(
-      { error: "API key not configured" },
-      { status: 500 }
-    );
-  }
-
-  // Gemini usa 'model' donde Claude usa 'assistant'; el resto del formato de
-  // turno (role + texto) es equivalente.
-  const contents = [
-    ...historial.map((h) => ({
-      role: h.role === "assistant" ? "model" : "user",
-      parts: [{ text: h.content }],
-    })),
-    { role: "user", parts: [{ text: message }] },
-  ];
-
-  console.log("Enviando solicitud a Gemini (streaming)...");
-  const url =
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent` +
-    `?alt=sse&key=${apiKey}`;
-
-  const geminiResponse = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents,
-      generationConfig: { maxOutputTokens: 8192 },
-    }),
-  });
-
-  const encoder = new TextEncoder();
-
-  // Fallo antes de empezar a transmitir (auth, cuota, modelo inválido...): sí se
-  // puede devolver un código de error real, a diferencia del caso de streaming
-  // ya iniciado.
-  if (!geminiResponse.ok || !geminiResponse.body) {
-    const detalle = await geminiResponse.text().catch(() => "");
-    console.error("Error de Gemini antes de transmitir:", geminiResponse.status, detalle);
-    const sinCuota = geminiResponse.status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(detalle);
-    const mensaje = sinCuota
-      ? "No se pudo generar la respuesta: se agotó la cuota de la API de Gemini. Revisa el plan en Google AI Studio y vuelve a intentarlo."
-      : `No se pudo generar la respuesta: ${geminiResponse.status} ${detalle.slice(0, 300)}`;
-    return new Response(mensaje, {
-      status: 200, // el frontend espera texto plano y lo muestra tal cual
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
-  }
-
-  // El endpoint con alt=sse entrega líneas "data: {...}\n\n". Se parsean y se
-  // reempaqueta SOLO el texto, para mantener el mismo contrato de salida
-  // (texto plano) que ya consume el frontend, sin importar qué modelo respondió.
-  const readable = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const reader = geminiResponse.body!.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let huboTexto = false;
-      // Último `usageMetadata` visto: Gemini lo repite y el final es el total.
-      let usage: GeminiChunk["usageMetadata"] | undefined;
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          const lineas = buffer.split("\n");
-          buffer = lineas.pop() ?? ""; // última línea puede venir incompleta
-
-          for (const linea of lineas) {
-            const l = linea.trim();
-            if (!l.startsWith("data:")) continue;
-            const json = l.slice(5).trim();
-            if (!json) continue;
-            try {
-              const chunk: GeminiChunk = JSON.parse(json);
-              if (chunk.error) {
-                throw new Error(chunk.error.message || chunk.error.status || "Error de Gemini");
-              }
-              if (chunk.usageMetadata) usage = chunk.usageMetadata;
-              const texto = chunk.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (texto) {
-                huboTexto = true;
-                controller.enqueue(encoder.encode(texto));
-              }
-            } catch {
-              // Fragmento SSE incompleto o no-JSON: se ignora, no es fatal.
-            }
-          }
-        }
-        const entrada = usage?.promptTokenCount ?? null;
-        const salida =
-          usage && (usage.candidatesTokenCount !== undefined || usage.thoughtsTokenCount !== undefined)
-            ? (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
-            : null;
-        const uso: UsoRespuesta = {
-          modelo: GEMINI_MODEL,
-          tokens_entrada: entrada,
-          tokens_salida: salida,
-          costo_usd_estimado: costoUsd(PRECIOS.gemini, entrada, salida),
-          estimado: true,
-        };
-        uso.registrada = await registrarPregunta(registro, uso);
-        controller.enqueue(trailerUso(uso));
-        controller.close();
-      } catch (err) {
-        console.error("Error durante el streaming de Gemini:", err);
-        if (!huboTexto) {
-          const detalle = err instanceof Error ? err.message : String(err);
-          controller.enqueue(encoder.encode(`No se pudo generar la respuesta: ${detalle}`));
         }
         controller.close();
       }

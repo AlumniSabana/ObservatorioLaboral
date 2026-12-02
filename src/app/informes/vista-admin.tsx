@@ -6,7 +6,7 @@
  * Flujo en tres pasos deliberados (subir -> revisar -> validar): nada aparece
  * como fuente seleccionable hasta que un humano lo valida. Aquí viven además la
  * curación del catálogo (validar / retirar / eliminar), el "Informe de
- * insights" (Gemini) sobre los validados marcados, los "Insights Conjuntos" y
+ * insights" (Claude) sobre los validados marcados, los "Insights Conjuntos" y
  * la comparativa entre informes.
  *
  * Los botones de curación e insights van dentro de <SoloAdmin> y mandan
@@ -43,7 +43,7 @@ export function VistaAdmin() {
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const [comparativa, setComparativa] = useState<Comparativa | null>(null);
 
-  // Informe de insights (Gemini): selección de 1+ informes validados.
+  // Informe de insights (Claude): selección de 1+ informes validados.
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insights, setInsights] = useState<InsightsResp | null>(null);
@@ -103,7 +103,7 @@ export function VistaAdmin() {
     setSeleccionados((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
   };
 
-  // Informe de insights (Gemini) sobre los informes validados marcados. Lee los
+  // Informe de insights (Claude) sobre los informes validados marcados. Lee los
   // datos YA extraídos y verificados (no vuelve a leer el PDF) y queda guardado
   // (tipo 'individual') para que el Usuario que subió el PDF pueda leerlo.
   const generarInsights = async () => {
@@ -256,12 +256,12 @@ export function VistaAdmin() {
         )}
       </div>
 
-      {/* ---------- Informe de insights (Gemini) + Insights Conjuntos ---------- */}
+      {/* ---------- Informe de insights (Claude) + Insights Conjuntos ---------- */}
       {informes.some((i) => i.estado === 'validado') && (
         <SoloAdmin>
           <div className="bg-white dark:bg-zinc-800 rounded-lg p-6 shadow">
             <h3 className="text-lg font-semibold mb-1 flex items-center gap-2" style={{ color: 'var(--ink-strong)' }}>
-              <Sparkles size={18} /> Informe de insights (Gemini)
+              <Sparkles size={18} /> Informe de insights (Claude)
             </h3>
             <p className="text-sm mb-4" style={{ color: 'var(--ink-muted)' }}>
               Marca «Para insights» en uno o más informes validados y genera un análisis narrativo
@@ -285,7 +285,7 @@ export function VistaAdmin() {
               </button>
             </div>
 
-            {insightsLoading && <div className="mt-4"><Spinner label="Gemini está analizando los informes seleccionados..." /></div>}
+            {insightsLoading && <div className="mt-4"><Spinner label="Claude está analizando los informes seleccionados..." /></div>}
 
             {insightsError && (
               <div className="mt-4 rounded-lg p-3 bg-red-50 text-red-700 text-sm">{insightsError}</div>

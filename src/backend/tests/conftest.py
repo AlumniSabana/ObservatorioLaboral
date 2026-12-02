@@ -15,6 +15,7 @@ os.environ.setdefault(
     "SUPABASE_SERVICE_KEY",
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.firma-de-prueba",
 )
+os.environ["PRECALENTAR"] = "0"  # sin hilos que lean la BD en las pruebas
 os.environ["AUTH_SECRET"] = "secreto-solo-para-pruebas"
 os.environ["ADMIN_EMAIL"] = "admin@prueba.test"
 os.environ["ADMIN_PASSWORD"] = "clave-de-prueba"

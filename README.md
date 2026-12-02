@@ -2,8 +2,7 @@
 
 Plataforma web que analiza el mercado laboral para los egresados de la Universidad
 de La Sabana. Combina vacantes reales, fuentes normativas (O*NET, SENA) y estudios
-oficiales (GEIH, OLE) en un conjunto de dashboards, más asistentes de IA (Claude y
-Gemini) que ayudan a interpretar los datos.
+oficiales (GEIH, OLE) en un conjunto de dashboards, más asistentes de IA (Claude) que ayudan a interpretar los datos.
 
 > **Documentación completa en la [wiki del repositorio](https://github.com/AlumniSabana/ObservatorioLaboral/wiki)**:
 > manual del usuario, manual del administrador (con capturas) y guía del
@@ -38,10 +37,10 @@ Dos partes independientes que se despliegan por separado:
                │                          └────────────────────────────────────┘
                │
                │  Chat flotante (páginas de análisis) → /api/chat (Next) → Claude
-               │  Chat "Empresas" (usuarios)          → /api/chat (Next) → Gemini
+               │  Chat "Empresas" (usuarios)          → /api/chat (Next) → Claude
                ▼
         ┌───────────────────────┐
-        │ Anthropic API / Gemini│
+        │      Anthropic API    │
         └───────────────────────┘
 ```
 
@@ -75,12 +74,12 @@ src/
 │   ├── cursos/                 # "Cursos y formación" — busca y abre catálogos externos
 │   ├── salaries/               # "Análisis salarial" — GEIH + SPE + OLE pivotado por programa
 │   ├── perfil-ocupacional/     # "Perfil ocupacional" — agregador por programa (salario+skills+O*NET+PDF)
-│   ├── asistente/              # "Empresas" — usuario: chat de empresas (Gemini); Admin: dashboard de uso
+│   ├── asistente/              # "Empresas" — usuario: chat de empresas (Claude); Admin: dashboard de uso
 │   ├── informes/               # "Informes" — usuario: catálogo de solo lectura; Admin: ingesta y validación
 │   ├── sobre/                  # "Sobre el observatorio" — qué es y de dónde salen los datos
 │   ├── login/                  # Inicio de sesión del Administrador
 │   ├── conditions/, demand/    # Páginas legacy con contenido ESTÁTICO, sin conectar y fuera del nav
-│   ├── api/chat/route.ts       # Proxy de streaming: Claude (chat flotante) o Gemini (Empresas)
+│   ├── api/chat/route.ts       # Proxy de streaming a Claude (chat flotante y Empresas)
 │   ├── layout.tsx              # Layout raíz (fuentes Libre Franklin / Playfair Display)
 │   └── globals.css             # Paleta, tokens de modo claro/oscuro
 ├── lib/
@@ -114,7 +113,7 @@ src/
     ├── OLE/                     # Ingreso de egresados por programa (Observatorio Laboral MEN)
     ├── Salarios/                # GEIH (DANE) pivotado por programa vía CNO
     ├── Perfil/                  # Agregador: Salarios + O*NET + seniority + tendencia + ciudades/sectores
-    ├── Informes/                # Ingesta, validación e insights (Gemini) de PDFs de terceros
+    ├── Informes/                # Ingesta, validación e insights (Claude) de PDFs de terceros
     ├── Asistente/               # Contexto factual del chat "Empresas" + registro de preguntas
     ├── Tendencias/              # Motor de tendencias, demanda actual, geografía, orquestador (ver §6)
     └── Documentos/              # Lector de PDF ad-hoc con Claude (solo API; sin interfaz)
@@ -301,8 +300,7 @@ Antes de recolectar Google Jobs revisa el semáforo de cuota de SerpApi.
 | `SERPAPI_MAX_BUSQUEDAS` / `SERPAPI_BUSQUEDAS_MES` | Opcional | Presupuesto por corrida (def. `240`) y cupo mensual para estimar el semáforo (def. `250`) |
 | `LINKEDIN_HABILITADO` | Opcional | `true` activa la recolección (def. `false`) |
 | `LINKEDIN_MAX_PAGINAS` / `LINKEDIN_PAUSA_SEG` | Opcional | Tope de páginas (def. `3`) y pausa entre peticiones (def. `3` s) |
-| `ANTHROPIC_API_KEY` | Documentos | Lector de PDF ad-hoc |
-| `GEMINI_API_KEY` | Informes | Insights de informes (Gemini) |
+| `ANTHROPIC_API_KEY` | Documentos e Informes | Lector de PDF ad-hoc e informes de insights (misma key que el chat) |
 | `ONET_API_KEY` | Competencias | services.onetcenter.org/developer/signup (gratis) |
 | `GCP_PROJECT_ID` / `GCP_LOCATION` / `DOCAI_PROCESSOR` / `GOOGLE_APPLICATION_CREDENTIALS` | Opcional | Document AI (OCR) para PDFs escaneados |
 
@@ -311,10 +309,9 @@ Antes de recolectar Google Jobs revisa el semáforo de cuota de SerpApi.
 | Variable | Descripción |
 |---|---|
 | `NEXT_PUBLIC_BACKEND_URL` | URL del backend FastAPI (def. `http://localhost:8000`) |
-| `CLAUDE_API_KEY` (o `ANTHROPIC_API_KEY`) | Chat flotante (Claude), en `src/app/api/chat/route.ts` |
-| `GEMINI_API_KEY` | Chat de "Empresas" (Gemini), misma ruta con `modo='empresas'` |
-| `GEMINI_USD_POR_1M_ENTRADA` / `GEMINI_USD_POR_1M_SALIDA` | Precios para el costo ESTIMADO por pregunta. Def. `0.75` / `3.75` (hasta 2026-12-31; desde 2027-01-01 pasan a 1.50 / 7.50) |
-| `CLAUDE_USD_POR_1M_ENTRADA` / `CLAUDE_USD_POR_1M_SALIDA` | Ídem para la burbuja. Def. `3` / `15` |
+| `CLAUDE_API_KEY` (o `ANTHROPIC_API_KEY`) | Chat flotante y chat de "Empresas" (Claude), en `src/app/api/chat/route.ts` |
+| `CLAUDE_MODEL` | Opcional. Modelo de Claude (def. `claude-sonnet-5-5`); cámbialo si Anthropic retira uno |
+| `CLAUDE_USD_POR_1M_ENTRADA` / `CLAUDE_USD_POR_1M_SALIDA` | Precios para el costo ESTIMADO por pregunta. Def. `3` / `15` (verifícalos para el modelo en uso) |
 | `BACKEND_URL` | URL del backend vista desde el SERVIDOR de Next (para registrar preguntas); si falta usa `NEXT_PUBLIC_BACKEND_URL` |
 
 > Los archivos `.env` están en `.gitignore`. Cada fuente es independiente: si
@@ -366,7 +363,7 @@ npm run lint
   (`authHeaders`, `SoloAdmin`), tráiler de uso del chat y utilidades del PDF.
 - **CI**: `.github/workflows/tests.yml` corre todo en cada push y pull request.
 - **Qué no cubren**: las páginas completas, las gráficas y las integraciones con
-  Adzuna, SerpApi, LinkedIn, Gemini y Claude (se verifican a mano).
+  Adzuna, SerpApi, LinkedIn y Claude (se verifican a mano).
 
 ---
 
@@ -386,7 +383,7 @@ npm run lint
 
 | | Chat flotante (páginas de análisis) | "Empresas" (`/asistente`, usuarios) |
 |---|---|---|
-| Modelo | Claude (`claude-sonnet-4-5`) | Gemini (`gemini-3.6-flash`) |
+| Modelo | Claude (`claude-sonnet-5-5`, variable `CLAUDE_MODEL`) | Claude (el mismo) |
 | Contexto | Solo los datos visibles en la página actual | `GET /asistente/contexto` — hechos reales del Observatorio |
 | Alcance | Estrictamente limitado a esos datos — no inventa cifras | Puede responder más allá del dataset, etiquetando lo que no viene del Observatorio |
 | Implementación | `src/lib/floating-chat.tsx` → `/api/chat` | `src/app/asistente/page.tsx` → `/api/chat?modo=empresas` |

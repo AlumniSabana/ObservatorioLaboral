@@ -10,7 +10,7 @@
  *
  * La página es solo el CONMUTADOR POR ROL (useAuth, contrato de src/lib/auth):
  *   - Admin   -> vista-admin.tsx   : sube PDFs, valida / retira / elimina,
- *                informe de insights e Insights Conjuntos (Gemini).
+ *                informe de insights e Insights Conjuntos (Claude).
  *   - Usuario -> vista-usuario.tsx : SOLO LECTURA. Catálogo de los informes
  *                YA VALIDADOS por el Admin; al abrir uno ve su análisis, los
  *                insights que el Admin generó, informes relacionados y (bajo

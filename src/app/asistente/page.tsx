@@ -9,7 +9,7 @@
  * Cómo se alimenta:
  *   1. Al cargar, pide a GET /asistente/contexto el resumen FACTUAL del
  *      Observatorio (empresas que contratan, sectores, cargos, salarios).
- *   2. Ese contexto viaja a /api/chat con modo='empresas', que instruye a Gemini
+ *   2. Ese contexto viaja a /api/chat con modo='empresas', que instruye a Claude
  *      para usar primero esos datos reales y, si la pregunta va más allá,
  *      responder con conocimiento general DECLARÁNDOLO y sin inventar cifras.
  *

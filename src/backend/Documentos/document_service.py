@@ -19,12 +19,12 @@ Requiere la dependencia `anthropic` y la variable de entorno ANTHROPIC_API_KEY.
 import io
 from typing import Iterator
 
-from config import ANTHROPIC_API_KEY
+from config import ANTHROPIC_API_KEY, CLAUDE_MODEL
 
 # Beta header de la Files API de Claude (necesario para subir y referenciar archivos).
 FILES_BETA = "files-api-2025-04-14"
 # Modelo con contexto de 1M de tokens: necesario para PDFs largos (ej. reportes).
-MODELO = "claude-sonnet-4-6"
+MODELO = CLAUDE_MODEL
 
 # Reglas de comportamiento del asistente al leer el documento.
 SYSTEM_PROMPT = """

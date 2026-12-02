@@ -30,13 +30,13 @@ try:
     SERPAPI_MAX_BUSQUEDAS = int(os.getenv("SERPAPI_MAX_BUSQUEDAS", "240"))
 except ValueError:
     SERPAPI_MAX_BUSQUEDAS = 240
-# API key de Anthropic (Claude) para el lector de documentos del backend.
-# Puede ser la misma key que usa el chat del frontend (CLAUDE_API_KEY).
+# API key de Anthropic (Claude) del backend: lector de documentos e informes de
+# insights (Informes/insights_service.py). Puede ser la misma key que usa el
+# chat del frontend (CLAUDE_API_KEY).
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
-
-# API key de Gemini (Google) para el informe de insights de Informes/insights_service.py.
-# Puede ser la misma key que usa /api/chat en el frontend (modo 'empresas').
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+# Modelo de Claude de todo el backend. Los modelos se retiran con el tiempo:
+# se cambia con CLAUDE_MODEL en .env sin tocar el código.
+CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")
 
 # API key de O*NET Web Services para la sección "Competencias y habilidades".
 # Regístrate (gratis) en https://services.onetcenter.org/developer/signup

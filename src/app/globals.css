@@ -10,6 +10,10 @@
 
 @import "tailwindcss";
 
+/* Las variantes `dark:` de Tailwind siguen data-theme, NO el modo del sistema operativo
+   (por defecto usan prefers-color-scheme y mezclaban tarjetas oscuras con página clara). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 /* Paleta de colores de la Universidad de La Sabana (variables reutilizables) */
 :root {
   /* Primary Colors */

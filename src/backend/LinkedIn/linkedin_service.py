@@ -50,6 +50,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from Adzuna.adzuna_service import supabase
+from cache_ttl import con_cache
 from GoogleJobs.google_jobs_service import fecha_de_posted_at
 from config import (
     LINKEDIN_HABILITADO,
@@ -398,6 +399,7 @@ def recolectar_linkedin_latam(programas: List[str] | None = None,
     }
 
 
+@con_cache(600)
 def leer_ofertas_linkedin() -> List[Dict[str, Any]]:
     """Lee las ofertas de LinkedIn ya almacenadas (paginado)."""
     filas: List[Dict[str, Any]] = []

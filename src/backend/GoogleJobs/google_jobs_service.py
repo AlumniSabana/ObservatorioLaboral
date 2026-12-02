@@ -24,6 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import List, Dict, Any
 from collections import Counter
 
+from cache_ttl import con_cache
 from config import SERPAPI_KEY, PROGRAMAS_KEYWORDS_CO, SERPAPI_MAX_BUSQUEDAS, es_pertinente, coincide_con_keyword
 # Reutilizamos el cliente de Supabase, el normalizador de títulos y los helpers
 # de filtrado/seniority ya existentes (viven en adzuna_service por historia).
@@ -378,6 +379,7 @@ def procesar_vacantes_google(borrar: bool = False):
 # Lectura y analíticas
 # ---------------------------------------------------------------------------
 
+@con_cache(600)
 def fetch_google_jobs_from_db() -> List[Dict[str, Any]]:
     """Trae todas las vacantes de Google Jobs desde Supabase (con paginación)."""
     all_jobs = []

@@ -144,7 +144,7 @@ export interface GrupoCandidato {
 export interface CandidatosResp {
   grupos: GrupoCandidato[];
   informes: InformeCitado[];
-  metodo: 'gemini' | 'heuristico' | null;
+  metodo: 'claude' | 'heuristico' | null;
   modelo: string | null;
   aviso: string | null;
 }

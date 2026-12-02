@@ -12,7 +12,7 @@
  *
  * El componente queda MONTADO aunque se cierre (`abierto=false` -> no pinta
  * nada) para no perder los candidatos ya pedidos: cada propuesta cuesta una
- * llamada a Gemini, y se re-pide solo con el botón "Volver a proponer".
+ * llamada a Claude, y se re-pide solo con el botón "Volver a proponer".
  *
  * Todo lo que hay aquí es exclusivo del Admin (el padre lo envuelve en
  * <SoloAdmin>) y manda `authHeaders()`.
@@ -78,7 +78,7 @@ export function InsightsConjuntos({ abierto }: { abierto: boolean }) {
   };
 
   // La primera vez que se abre el panel se piden candidatos e histórico; las
-  // siguientes solo se muestra lo que ya hay (evita gastar en Gemini al alternar).
+  // siguientes solo se muestra lo que ya hay (evita gastar en Claude al alternar).
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect */
     if (!abierto || candidatos || cargandoCand) return;
@@ -130,7 +130,7 @@ export function InsightsConjuntos({ abierto }: { abierto: boolean }) {
       </div>
       <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
         Primero se calcula qué skills comparten los informes validados (sin IA); con ese resumen,
-        Gemini agrupa y explica el motivo. Generar un insight conjunto cuesta una llamada al modelo.
+        Claude agrupa y explica el motivo. Generar un insight conjunto cuesta una llamada al modelo.
       </p>
 
       {cargandoCand && <Spinner compact label="Buscando informes afines…" />}
@@ -182,7 +182,7 @@ export function InsightsConjuntos({ abierto }: { abierto: boolean }) {
         </>
       )}
 
-      {generando && <Spinner label="Gemini está sintetizando el grupo de informes..." />}
+      {generando && <Spinner label="Claude está sintetizando el grupo de informes..." />}
       {errorGen && <div className="rounded-lg p-3 bg-red-50 text-red-700 text-sm">{errorGen}</div>}
 
       {resultado && !generando && (
